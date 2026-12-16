@@ -1,6 +1,6 @@
 # Le Surveillant
 
-Appli anti-scroll **sans webcam** : ton téléphone fait le mouchard, ton ordi te crie dessus.
+Appli anti-scroll : ton téléphone fait le mouchard, ton ordi te crie dessus.
 
 ## Comment ça marche
 1. Ouvre le site sur ton **ordi** → clique sur « C'est mon ordi ». Un code de 4 caractères s'affiche. Monte le son.
@@ -10,7 +10,7 @@ Appli anti-scroll **sans webcam** : ton téléphone fait le mouchard, ton ordi t
 
 ## Vie privée
 Aucun compte, aucune donnée personnelle. Seuls le code de séance (au hasard) et l'état du téléphone
-(« posé » ou « parti ») passent par un serveur MQTT public (broker.hivemq.com).
+(« posé » ou « parti ») passent par un serveur MQTT public 
 Rien n'est enregistré, à part le niveau de sévérité choisi, gardé dans ton navigateur.
 
 ## Fichiers
