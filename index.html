@@ -103,7 +103,7 @@ label{font-weight:600}
     </div>
     <div class="gifs"><h2 style="margin-top:28px">Ce qui t'attend si tu scrolles</h2>
     <div class="strip" id="strip"></div></div>
-    <p class="note">Comment ça marche : tant que la page est ouverte sur ton téléphone, tout va bien. Dès que tu ouvres Insta ou autre, la page passe en arrière-plan et l'ordi le sait en quelques secondes. Sans ordi relié, le téléphone seul te sermonne quand tu reviens. Aucun compte nécessaire. Seul l'état du téléphone (posé ou parti) passe par internet, chiffré avec le code de séance : personne d'autre ne peut le lire ni l'imiter.</p>
+    <p class="note" id="privNote">Comment ça marche : tant que la page est ouverte sur ton téléphone, tout va bien. Dès que tu ouvres Insta ou autre, la page passe en arrière-plan et l'ordi le sait en quelques secondes. Sans ordi relié, le téléphone seul te sermonne quand tu reviens. Aucun compte nécessaire. Seul l'état du téléphone (posé ou parti) passe par internet, chiffré avec le code de séance : personne d'autre ne peut le lire ni l'imiter.</p>
   </div>
 </section>
 
@@ -331,7 +331,7 @@ function tickPc(){
     if(away<GRACE)return;
     st.bad+=dt;
     if(st.state!=='bad'){
-      st.state='bad';st.lastScold=now;st.n++;
+      st.state='bad';st.lastScold=now;st.n++;track('attrape',{appareil:'ordi'});
       say(pick(P.away[sev()]),{loud:true});meme('away',true);
     }else if(now-st.lastScold>REPEAT[sev()]){
       st.lastScold=now;st.n++;st.level++;
@@ -379,7 +379,7 @@ async function startPhone(c){
     if(hiddenAt){
       const away=Date.now()-hiddenAt;hiddenAt=null;st.last=Date.now();
       if(away>GRACE){
-        st.bad+=away;st.n++;paintStats();
+        st.bad+=away;st.n++;paintStats();track('attrape',{appareil:'telephone_seul'});
         setField('bad','TU ÉTAIS OÙ ?',spoken(away)+' loin de cette page.');
         say(fill(pick(P.again),away),{loud:true});meme('away');
         setTimeout(()=>{setField('ok','POSE-MOI','Repose le téléphone. Et on n’y touche plus.');hideMeme()},9000);
@@ -440,12 +440,13 @@ let status=()=>{};
 
 /* ---------- Boutons ---------- */
 function show(){$('home').classList.add('hidden');$('live').classList.remove('hidden');scrollTo(0,0)}
-$('goPc').addEventListener('click',()=>{unlockAudio();startPc()});
+$('goPc').addEventListener('click',()=>{unlockAudio();track('seance_lancee',{appareil:'ordi'});startPc()});
 $('goPhone').addEventListener('click',()=>{
   const c=$('codeIn').value.toUpperCase().replace(/[^A-Z0-9]/g,'');
   unlockAudio();
   if(!/^[A-Z0-9]{8}$/.test(c)){$('codeIn').focus();$('codeIn').placeholder='Tape les 8 caractères de l’ordi';$('codeIn').value='';return}
   if(!matchMedia('(pointer:coarse)').matches){$('codeIn').value='';$('codeIn').placeholder='À faire sur ton téléphone, pas sur l’ordi';return}
+  track('seance_lancee',{appareil:'telephone'});
   startPhone(c);
 });
 $('codeIn').addEventListener('keydown',e=>{if(e.key==='Enter')$('goPhone').click()});
@@ -453,6 +454,7 @@ $('testBtn').addEventListener('click',()=>{unlockAudio();say(pick(P.away[sev()])
 $('pauseBtn').addEventListener('click',()=>{st.pauseUntil=Date.now()+5*60e3;st.awaySince=null;st.state='pause';say('Pause de cinq minutes. Pas une de plus.')});
 $('stopBtn').addEventListener('click',()=>{
   clearInterval(timer);
+  track('seance_terminee',{minutes_travail:Math.round(st.ok/60e3),minutes_telephone:Math.round(st.bad/60e3),engueulades:st.n});
   say(st.n?'Séance terminée. '+st.n+' engueulade'+(st.n>1?'s':'')+'. On fera mieux la prochaine fois.':'Séance terminée. Zéro engueulade. Impressionnant.');
   setField('pause','TERMINÉ','Travail : '+fmt(st.ok)+'. Téléphone : '+fmt(st.bad)+'. Recharge la page pour recommencer.');
   
@@ -461,6 +463,42 @@ const STRIP=[['chat','Toi sur Insta'],['kill','Le surveillant'],['singe','Ta dea
 $('strip').innerHTML=STRIP.map(([f,c])=>'<figure><video autoplay muted loop playsinline><source src="gifs/'+f+'.webm" type="video/webm"><source src="gifs/'+f+'.mp4" type="video/mp4"></video><figcaption>'+c+'</figcaption></figure>').join('');
 $('sev').value=String(store.get('sev',1));
 $('sev').addEventListener('change',()=>store.set('sev',+$('sev').value));
+}
+</script>
+
+<!-- ---------- Statistiques anonymes (PostHog) ----------
+     Pour tout enlever : supprime ce bloc et les appels track(...) (5 lignes, cherche « track( »).
+     Tant que POSTHOG_KEY est vide, rien n'est chargé ni envoyé. -->
+<script>
+const POSTHOG_KEY='';                          /* clé publique du projet PostHog (commence par phc_) */
+const POSTHOG_HOST='https://eu.i.posthog.com'; /* ou https://us.i.posthog.com selon ta région PostHog */
+/* Envoyé : la visite de la page (adresse sans paramètres), seance_lancee, attrape, seance_terminee (durées en minutes + nombre d'engueulades).
+   Jamais envoyé : le code de séance, les messages ntfy, ce que tu tapes ou cliques, l'écran (pas d'enregistrement de session).
+   Aucun cookie ni stockage : un nouvel identifiant anonyme à chaque chargement de page. Respecte « Do Not Track » et le GPC. */
+const PH_ON=!!POSTHOG_KEY&&navigator.doNotTrack!=='1'&&!navigator.globalPrivacyControl;
+function track(name,props){try{if(PH_ON&&window.posthog)posthog.capture(name,props)}catch{}}
+if(PH_ON){
+  document.getElementById('privNote')?.append(' Statistiques anonymes (PostHog) : visites et séances lancées, sans cookie, sans le code, sans enregistrement d’écran.');
+  !function(t,e){var o,n,p,r;e.__SV||(window.posthog=e,e._i=[],e.init=function(i,s,a){function g(t,e){var o=e.split(".");2==o.length&&(t=t[o[0]],e=o[1]),t[e]=function(){t.push([e].concat(Array.prototype.slice.call(arguments,0)))}}(p=t.createElement("script")).type="text/javascript",p.crossOrigin="anonymous",p.async=!0,p.src=s.api_host.replace(".i.posthog.com","-assets.i.posthog.com")+"/static/array.js",(r=t.getElementsByTagName("script")[0]).parentNode.insertBefore(p,r);var u=e;for(void 0!==a?u=e[a]=[]:a="posthog",u.people=u.people||[],Object.defineProperty(u,"toString",{configurable:!0,enumerable:!0,writable:!0,value:function(t){var e="posthog";return"posthog"!==a&&(e+="."+a),t||(e+=" (stub)"),e}}),Object.defineProperty(u.people,"toString",{configurable:!0,enumerable:!0,writable:!0,value:function(){return u.toString(1)+".people (stub)"}}),o="init capture register register_once register_for_session unregister unregister_for_session getFeatureFlag getFeatureFlagResult isFeatureEnabled reloadFeatureFlags updateEarlyAccessFeatureEnrollment getEarlyAccessFeatures on onFeatureFlags onSessionId getSurveys getActiveMatchingSurveys renderSurvey canRenderSurvey getNextSurveyStep identify setPersonProperties group resetGroups setPersonPropertiesForFlags resetPersonPropertiesForFlags setGroupPropertiesForFlags resetGroupPropertiesForFlags reset get_distinct_id getGroups get_session_id get_session_replay_url alias set_config startSessionRecording stopSessionRecording sessionRecordingStarted captureException loadToolbar get_property getSessionProperty createPersonProfile opt_in_capturing opt_out_capturing has_opted_in_capturing has_opted_out_capturing clear_opt_in_out_capturing debug".split(" "),n=0;n<o.length;n++)g(u,o[n]);e._i.push([i,s,a])},e.__SV=1)}(document,window.posthog||[]);
+  const clean=u=>{try{const x=new URL(u);return x.origin+x.pathname}catch{return null}};
+  posthog.init(POSTHOG_KEY,{
+    api_host:POSTHOG_HOST,
+    defaults:'2026-08-30',
+    person_profiles:'never',          /* pas de profils de personnes */
+    persistence:'memory',             /* pas de cookie, pas de localStorage */
+    autocapture:false,                /* pas de capture automatique des clics ni de la saisie */
+    disable_session_recording:true,   /* pas d'enregistrement d'écran */
+    capture_heatmaps:false,capture_dead_clicks:false,capture_exceptions:false,capture_performance:false,
+    capture_pageleave:false,disable_surveys:true,advanced_disable_flags:true,
+    mask_all_text:true,
+    before_send:ev=>{                 /* dernier filtre : adresse sans ?paramètres ni #, pas d'adresse de provenance complète */
+      const p=ev&&ev.properties;if(!p)return ev;
+      for(const k of ['$current_url','$initial_current_url','$session_entry_url'])if(p[k])p[k]=clean(p[k]);
+      for(const k of ['$referrer','$initial_referrer','$session_entry_referrer'])delete p[k];
+      delete p.$set;delete p.$set_once;
+      return ev;
+    },
+  });
 }
 </script>
 </body>
