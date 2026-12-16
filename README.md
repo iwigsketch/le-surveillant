@@ -1,6 +1,6 @@
 # Le Surveillant
 
-Appli anti-scroll **sans webcam** : ton téléphone fait le mouchard, ton ordi te crie dessus.
+Appli anti-scroll : ton téléphone fait le mouchard, ton ordi te crie dessus.
 
 ## Comment ça marche
 1. Ouvre le site sur ton **ordi** → clique sur « C'est mon ordi ». Un code de 4 caractères s'affiche. Monte le son.
