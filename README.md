@@ -14,6 +14,15 @@ un service public gratuit (ntfy.sh), chiffré avec le code de séance. Le code l
 Les polices viennent de Google Fonts (ton navigateur les télécharge, comme sur la plupart des sites).
 Rien n'est enregistré, à part le niveau de sévérité choisi, gardé dans ton navigateur.
 
+### Statistiques anonymes (PostHog)
+Si une clé PostHog est renseignée dans `index.html` (`POSTHOG_KEY`), le site envoie des statistiques anonymes :
+la visite de la page (adresse sans paramètres), `seance_lancee` (ordi ou téléphone), `attrape`,
+et `seance_terminee` (minutes de travail, minutes au téléphone, nombre d'engueulades). PostHog reçoit aussi
+les infos techniques habituelles d'un navigateur (type d'appareil, navigateur, taille d'écran, langue, fuseau horaire).
+Jamais envoyés : le code de séance, les messages ntfy, ce que tu tapes, l'écran. Pas de cookie, pas de profil,
+pas d'enregistrement de session. Désactivé si ton navigateur demande « Do Not Track » ou GPC.
+Clé vide = rien n'est chargé.
+
 ## Fichiers
 - `index.html` : toute l'appli
 - `gifs/` : les memes animés (en vidéo WebM + MP4 pour que ça charge vite)
