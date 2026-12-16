@@ -84,7 +84,7 @@ label{font-weight:600}
         <ol>
           <li>Ouvre ce lien sur ton ordinateur.</li>
           <li>Appuie sur le bouton ci-dessous.</li>
-          <li>Un code de 4 lettres s'affiche. Garde-le.</li>
+          <li>Un code de 8 caractères s'affiche (ex. K7QF-M2XP). Garde-le.</li>
           <li>Monte le son.</li>
         </ol>
         <button class="main" id="goPc">C'est mon ordi</button>
@@ -97,13 +97,13 @@ label{font-weight:600}
           <li>Tape le code affiché sur l'ordi.</li>
           <li>Pose le téléphone sur le bureau, page ouverte. Ne le touche plus.</li>
         </ol>
-        <input id="codeIn" placeholder="Code (ex. K7QF)" maxlength="4" autocomplete="off" style="width:100%;margin-bottom:10px;text-transform:uppercase">
+        <input id="codeIn" placeholder="Code (ex. K7QF-M2XP)" maxlength="12" autocomplete="off" style="width:100%;margin-bottom:10px;text-transform:uppercase">
         <button class="main" id="goPhone">C'est mon téléphone</button>
       </div>
     </div>
     <div class="gifs"><h2 style="margin-top:28px">Ce qui t'attend si tu scrolles</h2>
     <div class="strip" id="strip"></div></div>
-    <p class="note">Comment ça marche : tant que la page est ouverte sur ton téléphone, tout va bien. Dès que tu ouvres Insta ou autre, la page passe en arrière-plan et l'ordi le sait en quelques secondes. Sans ordi relié, le téléphone seul te sermonne quand tu reviens. Aucun compte nécessaire. Seuls le code de séance et l'état du téléphone (posé ou parti) passent par internet.</p>
+    <p class="note">Comment ça marche : tant que la page est ouverte sur ton téléphone, tout va bien. Dès que tu ouvres Insta ou autre, la page passe en arrière-plan et l'ordi le sait en quelques secondes. Sans ordi relié, le téléphone seul te sermonne quand tu reviens. Aucun compte nécessaire. Seul l'état du téléphone (posé ou parti) passe par internet, chiffré avec le code de séance : personne d'autre ne peut le lire ni l'imiter.</p>
   </div>
 </section>
 
@@ -280,18 +280,27 @@ function paintStats(){
 }
 
 /* ---------- Mode ORDI ---------- */
-function newCode(){const a='ABCDEFGHJKMNPQRSTUVWXYZ23456789';let s='';for(let i=0;i<4;i++)s+=a[Math.floor(Math.random()*a.length)];return s}
-let phonePeer=null;
+const CODE_ABC='ABCDEFGHJKMNPQRSTUVWXYZ23456789';
+/* 8 caractères tirés avec crypto.getRandomValues : 31^8 ≈ 850 milliards de codes possibles. */
+function newCode(){const out=[];const buf=new Uint8Array(1);while(out.length<8){crypto.getRandomValues(buf);if(buf[0]<248)out.push(CODE_ABC[buf[0]%31])}return out.join('')}
+const prettyCode=c=>c.slice(0,4)+'-'+c.slice(4);
+/* Même navigateur : un onglet « téléphone » ouvert sur l'ordi est refusé. */
+const LOCAL=typeof BroadcastChannel!=='undefined'?new BroadcastChannel('surv-local'):null;
+let phonePeer=null,phoneId=null;const localIds=new Set();
+if(LOCAL)LOCAL.onmessage=e=>{const d=e.data||{};if(mode==='pc'&&d.t==='phone'){if(typeof d.id==='string')localIds.add(d.id);LOCAL.postMessage({t:'pc-here'})}};
 async function startPc(){
   mode='pc';code=newCode();
-  $('codeOut').textContent=code;show();
+  $('codeOut').textContent=prettyCode(code);show();
   setField('wait','EN ATTENTE','Ouvre le même lien sur ton téléphone, choisis « C’est mon téléphone » et tape le code.');
   say('Bonjour. Je suis ton surveillant. Ouvre la page sur ton téléphone et tape le code.');
   connect((r,set)=>{
-    status=()=>set(phonePeer?'téléphone trouvé ✓':'prête. En attente du téléphone avec le code '+code+'.',phonePeer?true:undefined);
+    status=()=>set(phonePeer?'téléphone trouvé ✓':'prête. En attente du téléphone avec le code '+prettyCode(code)+'.',phonePeer?true:undefined);
     r.onPeers(({peers})=>{
-      const ph=peers.filter(p=>!p.sameTab&&p.presence&&p.presence.role==='phone'&&p.presence.code===code);
-      phonePeer=ph.sort((a,b)=>b.updatedAt-a.updatedAt)[0]||null;
+      const ph=peers.filter(p=>!p.sameTab&&p.presence&&p.presence.role==='phone'&&p.presence.code===code&&!localIds.has(p.id));
+      /* Le premier téléphone relié est le seul écouté. Un autre n'est accepté que si le premier a disparu. */
+      let cur=phoneId&&ph.find(p=>p.id===phoneId);
+      if(!cur){cur=ph.sort((a,b)=>b.updatedAt-a.updatedAt)[0]||null;phoneId=cur?cur.id:phoneId}
+      phonePeer=cur||null;
       if(phonePeer)st.seenPhone=true;
       status();
     });
@@ -303,12 +312,12 @@ async function startPc(){
 function phoneHere(){
   if(!phonePeer)return false;
   const p=phonePeer.presence;
-  return p.state==='ici' && Date.now()-phonePeer.updatedAt<35e3;
+  return p.state==='ici' && Date.now()-phonePeer.updatedAt<20e3;
 }
 function tickPc(){
   const now=Date.now(),dt=now-st.last;st.last=now;
   if(now<st.pauseUntil){setField('pause','PAUSE','Pause jusqu’à '+new Date(st.pauseUntil).toLocaleTimeString('fr-FR',{hour:'2-digit',minute:'2-digit'})+'. Profites-en, après c’est reparti.');$('clock').textContent=fmt(st.pauseUntil-now);return}
-  if(!st.seenPhone){setField('wait','EN ATTENTE','Ouvre le même lien sur ton téléphone et tape le code '+code+'.');$('clock').textContent='--:--';return}
+  if(!st.seenPhone){setField('wait','EN ATTENTE','Ouvre le même lien sur ton téléphone et tape le code '+prettyCode(code)+'.');$('clock').textContent='--:--';return}
   if(phoneHere()){
     if(st.state==='bad'){say(fill(pick(P.back),now-st.awaySince));meme('back')}
     if(st.state!=='ok'){st.okStreak=0;st.nextWin=25*60e3}
@@ -338,6 +347,7 @@ function tickPc(){
 /* ---------- Mode TÉLÉPHONE ---------- */
 let hiddenAt=null,beat=0,wake=null;
 async function keepAwake(){try{wake=await navigator.wakeLock?.request('screen')}catch{}}
+function phoneState(){return document.hidden||!document.hasFocus()?'parti':'ici'}
 async function startPhone(c){
   mode='phone';code=c;show();$('codeRow').classList.add('hidden');
   $('sev').closest('.panel').querySelector('#pauseBtn').classList.add('hidden');
@@ -346,13 +356,16 @@ async function startPhone(c){
   keepAwake();
   connect((r,set)=>{
     let pc=false;
-    status=()=>set(pc?'ordi trouvé ✓ Pose le téléphone.':'prête. Je cherche l’ordi avec le code '+code+'…',pc?true:undefined);
+    status=()=>set(pc?'ordi trouvé ✓ Pose le téléphone.':'prête. Je cherche l’ordi avec le code '+prettyCode(code)+'…',pc?true:undefined);
     r.onPeers(({peers})=>{pc=peers.some(p=>!p.sameTab&&p.presence&&p.presence.role==='pc'&&p.presence.code===code);status()});
     status();
-    const send=()=>r.presence({role:'phone',code,state:document.hidden?'parti':'ici',beat:++beat}).catch(e=>set('erreur ('+(e&&e.code||'?')+')',false));
+    if(LOCAL){LOCAL.postMessage({t:'phone',id:r.id});LOCAL.onmessage=e=>{if(e.data&&e.data.t==='pc-here')set('refusée : cette page « téléphone » est ouverte sur l’ordi. Ouvre-la sur ton vrai téléphone.',false)}}
+    /* « parti » dès que la page est cachée OU qu'une autre appli a le focus (écran partagé, fenêtre flottante). */
+    const send=()=>r.presence({role:'phone',code,state:phoneState(),beat:++beat}).catch(e=>set('erreur ('+(e&&e.code||'?')+')',false));
     send();
-    setInterval(()=>{if(!document.hidden)send()},4000);
+    setInterval(send,4000);
     document.addEventListener('visibilitychange',send);
+    addEventListener('blur',send);addEventListener('focus',send);
   });
   st.last=Date.now();
   timer=setInterval(()=>{
@@ -377,25 +390,38 @@ async function startPhone(c){
 
 /* ---------- Connexion ordi ↔ téléphone ---------- */
 /* Liaison via ntfy.sh (service public gratuit) : seuls le code de séance et l'état du téléphone passent. */
-const RELAY=new URLSearchParams(location.search).get('relay')||'https://ntfy.sh';
-function makeLink(role,code){
-  const url=RELAY+'/lesurveillant-v1-'+code.toLowerCase(),me=Math.random().toString(36).slice(2,10);
-  const peers=new Map();let fns=[],cfns=[],mine={},lastKey='',lastAt=0,open=false;
+/* Le salon ntfy et la clé de chiffrement sont calculés à partir du code (SHA-256). ntfy.sh ne voit que du texte chiffré (AES-GCM).
+   Un message qui n'est pas chiffré avec la bonne clé est ignoré : impossible d'imiter le téléphone sans connaître le code. */
+const RELAY=(()=>{const q=new URLSearchParams(location.search).get('relay');if(!q)return 'https://ntfy.sh';try{const u=new URL(q);return(u.protocol==='https:'||u.hostname==='localhost'||u.hostname==='127.0.0.1')?u.origin:'https://ntfy.sh'}catch{return 'https://ntfy.sh'}})();
+const TE=new TextEncoder(),TD=new TextDecoder();
+const b64=u=>{let t='';u.forEach(x=>t+=String.fromCharCode(x));return btoa(t)},unb64=t=>Uint8Array.from(atob(t),ch=>ch.charCodeAt(0));
+const sha=async t=>new Uint8Array(await crypto.subtle.digest('SHA-256',TE.encode(t)));
+const randId=()=>b64(crypto.getRandomValues(new Uint8Array(9)));
+async function makeLink(role,code){
+  const hex=[...await sha('lesurveillant-v2|topic|'+code)].map(b=>b.toString(16).padStart(2,'0')).join('');
+  const url=RELAY+'/lsv2-'+hex.slice(0,40);
+  const key=await crypto.subtle.importKey('raw',await sha('lesurveillant-v2|key|'+code),'AES-GCM',false,['encrypt','decrypt']);
+  const seal=async o=>{const iv=crypto.getRandomValues(new Uint8Array(12));return b64(iv)+'.'+b64(new Uint8Array(await crypto.subtle.encrypt({name:'AES-GCM',iv},key,TE.encode(JSON.stringify(o)))))};
+  const unseal=async t=>{const p=String(t).split('.');if(p.length!==2)throw 0;return JSON.parse(TD.decode(await crypto.subtle.decrypt({name:'AES-GCM',iv:unb64(p[0])},key,unb64(p[1]))))};
+  const me=randId(),beatMs=role==='phone'?8000:30000,expireMs=role==='pc'?20000:70000;
+  const peers=new Map();let fns=[],cfns=[],mine={},lastKey='',lastAt=0,open=false,goneMsg=null;
+  seal({id:me,gone:true}).then(m=>goneMsg=m);
   const emit=()=>{const list=[...peers.values()];fns.forEach(f=>f({peers:list}))};
-  const pub=()=>{if(!open||!mine.role)return;lastAt=Date.now();fetch(url,{method:'POST',body:JSON.stringify({role:mine.role,code:mine.code,state:mine.state,id:me})}).catch(()=>{})};
+  const pub=()=>{if(!open||!mine.role)return;lastAt=Date.now();seal({role:mine.role,code:mine.code,state:mine.state,id:me}).then(body=>fetch(url,{method:'POST',body})).catch(()=>{})};
   const es=new EventSource(url+'/sse');
   es.onopen=()=>{open=true;pub();cfns.forEach(f=>f(true))};
   es.onerror=()=>{open=es.readyState===1;cfns.forEach(f=>f(false))};
-  es.onmessage=e=>{
-    let d;try{d=JSON.parse(e.data);if(d.event!=='message')return;d=JSON.parse(d.message)}catch{return}
+  es.onmessage=async e=>{
+    let d;try{d=JSON.parse(e.data);if(d.event!=='message')return;d=await unseal(d.message)}catch{return}
     if(!d||typeof d.id!=='string'||d.id===me)return;
     if(d.gone)peers.delete(d.id);
-    else{const known=peers.has(d.id);peers.set(d.id,{sameTab:false,updatedAt:Date.now(),presence:{role:String(d.role||''),code:String(d.code||''),state:String(d.state||'')}});if(!known&&Date.now()-lastAt>1500)pub()}
+    else{const known=peers.has(d.id);peers.set(d.id,{id:d.id,sameTab:false,updatedAt:Date.now(),presence:{role:String(d.role||''),code:String(d.code||''),state:String(d.state||'')}});if(!known&&Date.now()-lastAt>300)pub()}
     emit();
   };
-  setInterval(()=>{if(Date.now()-lastAt>=10000)pub();const n=Date.now();let ch=false;for(const[k,p]of peers)if(n-p.updatedAt>30000){peers.delete(k);ch=true}if(ch)emit()},2000);
-  addEventListener('pagehide',()=>{try{navigator.sendBeacon(url,JSON.stringify({id:me,gone:true}))}catch{}});
+  setInterval(()=>{if(Date.now()-lastAt>=beatMs)pub();const n=Date.now();let ch=false;for(const[k,p]of peers)if(n-p.updatedAt>expireMs){peers.delete(k);ch=true}if(ch)emit()},2000);
+  addEventListener('pagehide',()=>{try{if(goneMsg)navigator.sendBeacon(url,goneMsg)}catch{}});
   return{
+    id:me,
     presence(patch){Object.assign(mine,patch);const k=mine.role+'|'+mine.code+'|'+mine.state;if(k!==lastKey){lastKey=k;pub()}return Promise.resolve()},
     onPeers(f){fns.push(f);return()=>{}},
     onConnection(f){cfns.push(f);return()=>{}}
@@ -404,8 +430,9 @@ function makeLink(role,code){
 async function connect(onReady){
   const set=(t,ok)=>{const c=$('conn');c.textContent='Liaison : '+t;c.className='link'+(ok===true?' on':ok===false?' off':'')};
   set('connexion en cours…');
-  if(typeof EventSource==='undefined'){set('impossible sur ce navigateur. Mode solo.',false);return}
-  const r=makeLink(mode,code);room=r;
+  if(typeof EventSource==='undefined'||!window.crypto||!crypto.subtle){set('impossible sur ce navigateur. Mode solo.',false);return}
+  let r;try{r=await makeLink(mode,code)}catch{set('impossible sur ce navigateur. Mode solo.',false);return}
+  room=r;
   r.onConnection(c=>{if(!c)set('reconnexion…',false);else status()});
   onReady(r,set);
 }
@@ -415,9 +442,10 @@ let status=()=>{};
 function show(){$('home').classList.add('hidden');$('live').classList.remove('hidden');scrollTo(0,0)}
 $('goPc').addEventListener('click',()=>{unlockAudio();startPc()});
 $('goPhone').addEventListener('click',()=>{
-  const c=$('codeIn').value.trim().toUpperCase();
+  const c=$('codeIn').value.toUpperCase().replace(/[^A-Z0-9]/g,'');
   unlockAudio();
-  if(!/^[A-Z0-9]{4}$/.test(c)){$('codeIn').focus();$('codeIn').placeholder='Tape les 4 lettres de l’ordi';$('codeIn').value='';return}
+  if(!/^[A-Z0-9]{8}$/.test(c)){$('codeIn').focus();$('codeIn').placeholder='Tape les 8 caractères de l’ordi';$('codeIn').value='';return}
+  if(!matchMedia('(pointer:coarse)').matches){$('codeIn').value='';$('codeIn').placeholder='À faire sur ton téléphone, pas sur l’ordi';return}
   startPhone(c);
 });
 $('codeIn').addEventListener('keydown',e=>{if(e.key==='Enter')$('goPhone').click()});
