@@ -5,7 +5,6 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Le Surveillant</title>
 <link rel="preconnect" href="https://fonts.googleapis.com">
-<script src="https://unpkg.com/mqtt@5.16.1/dist/mqtt.min.js"></script>
 <link href="https://fonts.googleapis.com/css2?family=Anton&family=Inter:wght@400;600;800&display=swap" rel="stylesheet">
 <style>
 :root{color-scheme:light dark;--bg:light-dark(#f4f4f1,#101010);--ink:light-dark(#111,#f2f2f2);--card:light-dark(#fff,#1b1b1b);--line:light-dark(#d9d9d4,#333);--ok:#14b85a;--bad:#e8261c;--wait:#6b6f76;--pause:#2f6fe0}
@@ -304,7 +303,7 @@ async function startPc(){
 function phoneHere(){
   if(!phonePeer)return false;
   const p=phonePeer.presence;
-  return p.state==='ici' && Date.now()-phonePeer.updatedAt<15e3;
+  return p.state==='ici' && Date.now()-phonePeer.updatedAt<35e3;
 }
 function tickPc(){
   const now=Date.now(),dt=now-st.last;st.last=now;
@@ -377,28 +376,27 @@ async function startPhone(c){
 }
 
 /* ---------- Connexion ordi ↔ téléphone ---------- */
-/* Liaison via un serveur MQTT public : seuls le code de séance et l'état du téléphone passent. */
-const BROKER=new URLSearchParams(location.search).get('broker')||'wss://broker.hivemq.com:8884/mqtt';
+/* Liaison via ntfy.sh (service public gratuit) : seuls le code de séance et l'état du téléphone passent. */
+const RELAY=new URLSearchParams(location.search).get('relay')||'https://ntfy.sh';
 function makeLink(role,code){
-  const base='lesurveillant/v1/'+code.toLowerCase()+'/',me=Math.random().toString(36).slice(2,10);
-  const peers=new Map();let fns=[],cfns=[],mine={},client=null;
+  const url=RELAY+'/lesurveillant-v1-'+code.toLowerCase(),me=Math.random().toString(36).slice(2,10);
+  const peers=new Map();let fns=[],cfns=[],mine={},lastKey='',lastAt=0,open=false;
   const emit=()=>{const list=[...peers.values()];fns.forEach(f=>f({peers:list}))};
-  const pub=()=>{if(client&&client.connected)client.publish(base+role,JSON.stringify({...mine,id:me}))};
-  client=mqtt.connect(BROKER,{clientId:'surv-'+me,clean:true,reconnectPeriod:2000,connectTimeout:10000,
-    will:{topic:base+role,payload:JSON.stringify({id:me,gone:true}),qos:0,retain:false}});
-  client.on('connect',()=>{client.subscribe(base+'#');pub();cfns.forEach(f=>f(true))});
-  client.on('close',()=>cfns.forEach(f=>f(false)));
-  client.on('message',(t,buf)=>{
-    let d;try{d=JSON.parse(buf.toString())}catch{return}
+  const pub=()=>{if(!open||!mine.role)return;lastAt=Date.now();fetch(url,{method:'POST',body:JSON.stringify({role:mine.role,code:mine.code,state:mine.state,id:me})}).catch(()=>{})};
+  const es=new EventSource(url+'/sse');
+  es.onopen=()=>{open=true;pub();cfns.forEach(f=>f(true))};
+  es.onerror=()=>{open=es.readyState===1;cfns.forEach(f=>f(false))};
+  es.onmessage=e=>{
+    let d;try{d=JSON.parse(e.data);if(d.event!=='message')return;d=JSON.parse(d.message)}catch{return}
     if(!d||typeof d.id!=='string'||d.id===me)return;
     if(d.gone)peers.delete(d.id);
-    else peers.set(d.id,{sameTab:false,updatedAt:Date.now(),presence:{role:String(d.role||''),code:String(d.code||''),state:String(d.state||'')}});
+    else{const known=peers.has(d.id);peers.set(d.id,{sameTab:false,updatedAt:Date.now(),presence:{role:String(d.role||''),code:String(d.code||''),state:String(d.state||'')}});if(!known&&Date.now()-lastAt>1500)pub()}
     emit();
-  });
-  setInterval(()=>{pub();const n=Date.now();let ch=false;for(const[k,p]of peers)if(n-p.updatedAt>15000){peers.delete(k);ch=true}if(ch)emit()},4000);
-  addEventListener('pagehide',()=>{try{client.publish(base+role,JSON.stringify({id:me,gone:true}))}catch{}});
+  };
+  setInterval(()=>{if(Date.now()-lastAt>=10000)pub();const n=Date.now();let ch=false;for(const[k,p]of peers)if(n-p.updatedAt>30000){peers.delete(k);ch=true}if(ch)emit()},2000);
+  addEventListener('pagehide',()=>{try{navigator.sendBeacon(url,JSON.stringify({id:me,gone:true}))}catch{}});
   return{
-    presence(patch){Object.assign(mine,patch);pub();return Promise.resolve()},
+    presence(patch){Object.assign(mine,patch);const k=mine.role+'|'+mine.code+'|'+mine.state;if(k!==lastKey){lastKey=k;pub()}return Promise.resolve()},
     onPeers(f){fns.push(f);return()=>{}},
     onConnection(f){cfns.push(f);return()=>{}}
   };
@@ -406,7 +404,7 @@ function makeLink(role,code){
 async function connect(onReady){
   const set=(t,ok)=>{const c=$('conn');c.textContent='Liaison : '+t;c.className='link'+(ok===true?' on':ok===false?' off':'')};
   set('connexion en cours…');
-  if(typeof mqtt==='undefined'){set('impossible (pas d’internet ?). Mode solo.',false);return}
+  if(typeof EventSource==='undefined'){set('impossible sur ce navigateur. Mode solo.',false);return}
   const r=makeLink(mode,code);room=r;
   r.onConnection(c=>{if(!c)set('reconnexion…',false);else status()});
   onReady(r,set);
