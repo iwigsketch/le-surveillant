@@ -1,0 +1,441 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Le Surveillant</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<script src="https://unpkg.com/mqtt@5.16.1/dist/mqtt.min.js"></script>
+<link href="https://fonts.googleapis.com/css2?family=Anton&family=Inter:wght@400;600;800&display=swap" rel="stylesheet">
+<style>
+:root{color-scheme:light dark;--bg:light-dark(#f4f4f1,#101010);--ink:light-dark(#111,#f2f2f2);--card:light-dark(#fff,#1b1b1b);--line:light-dark(#d9d9d4,#333);--ok:#14b85a;--bad:#e8261c;--wait:#6b6f76;--pause:#2f6fe0}
+:root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
+*{box-sizing:border-box;min-width:0}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.55 Inter,system-ui,sans-serif;overflow-x:clip}
+h1,h2,.big{font-family:Anton,Impact,"Arial Narrow",sans-serif;font-weight:400;line-height:1.05;margin:0}
+button,input,select{font:inherit;font-size:16px}
+button{min-height:48px;padding:10px 18px;border-radius:12px;border:2px solid currentColor;background:transparent;color:inherit;font-weight:700;cursor:pointer}
+button.main{background:var(--ink);color:var(--bg);border-color:var(--ink)}
+button:focus-visible,input:focus-visible,select:focus-visible{outline:3px solid var(--pause);outline-offset:2px}
+input,select{min-height:48px;padding:8px 12px;border-radius:12px;border:2px solid var(--line);background:var(--card);color:var(--ink)}
+.wrap{max-width:1100px;margin:0 auto;padding:20px 16px}
+.hidden{display:none!important}
+/* accueil */
+#home .hero{background:var(--ok);color:#fff;padding:48px 16px 40px}
+#home .hero h1{font-size:clamp(48px,11vw,120px)}
+#home .hero p{font-size:18px;max-width:60ch;margin:12px 0 0;font-weight:600}
+.choices{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,300px),1fr));gap:16px;margin-top:24px}
+.choice{background:var(--card);border:2px solid var(--line);border-radius:18px;padding:20px}
+.choice h2{font-size:32px}
+.choice ol{padding-left:22px;margin:10px 0 16px}
+.choice button{width:100%}
+.note{font-size:14px;opacity:.8}
+/* écran statut */
+.field{color:#fff;padding:28px 16px 32px;transition:background .3s;background:var(--wait)}
+.field.ok{background:var(--ok)}.field.bad{background:var(--bad)}.field.pause{background:var(--pause)}
+.field .big{font-size:clamp(56px,14vw,170px)}
+.field .why{font-size:clamp(17px,2.4vw,24px);font-weight:700;margin-top:6px}
+.field .quote{font-size:clamp(18px,2.6vw,28px);font-weight:800;margin-top:18px;min-height:1.4em}
+.field .clock{font-family:Anton,Impact,sans-serif;font-size:clamp(34px,6vw,64px);margin-top:10px}
+.split{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,500px);gap:24px;align-items:center}
+.split:has(.meme.hidden){grid-template-columns:minmax(0,1fr)}
+@media(max-width:760px){.split{grid-template-columns:minmax(0,1fr)}}
+.meme{position:relative;margin:0;border:4px solid #fff;border-radius:6px;overflow:hidden;background:#000;box-shadow:0 10px 30px rgba(0,0,0,.35);transform:rotate(-1.5deg);animation:pop .35s ease-out}
+.meme svg,.meme video{display:block;width:100%;height:auto}
+.meme span:empty{display:none}
+.meme figcaption{position:absolute;inset:0;display:flex;flex-direction:column;justify-content:space-between;padding:8px 10px;pointer-events:none}
+.meme span{font-family:Impact,Anton,"Arial Narrow",sans-serif;font-size:clamp(20px,3vw,32px);line-height:1.05;color:#fff;text-align:center;text-transform:uppercase;-webkit-text-stroke:1.5px #000;paint-order:stroke fill;text-shadow:2px 2px 0 #000,-2px 2px 0 #000,2px -2px 0 #000,-2px -2px 0 #000}
+@keyframes pop{from{transform:scale(.6) rotate(-8deg);opacity:0}}
+@media (prefers-reduced-motion:reduce){.meme{animation:none}}
+.bad .big{animation:shake .35s 3}
+@keyframes shake{25%{transform:translateX(-8px)}75%{transform:translateX(8px)}}
+@media (prefers-reduced-motion:reduce){.bad .big{animation:none}.field{transition:none}}
+.stats{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,180px),1fr));gap:12px;margin:18px 0}
+.stat{background:var(--card);border:2px solid var(--line);border-radius:14px;padding:12px 14px}
+.stat b{display:block;font-family:Anton,Impact,sans-serif;font-weight:400;font-size:34px;line-height:1.1}
+.stat span{font-size:14px;opacity:.8}
+.code{font-family:Anton,Impact,sans-serif;font-size:clamp(40px,8vw,72px);letter-spacing:.12em;background:var(--card);border:2px dashed var(--line);border-radius:14px;padding:4px 18px;display:inline-block}
+.row{display:flex;flex-wrap:wrap;gap:10px;align-items:center}
+.panel{background:var(--card);border:2px solid var(--line);border-radius:18px;padding:18px;margin-top:16px}
+.panel h2{font-size:26px;margin-bottom:6px}
+.bar{height:16px;border-radius:8px;overflow:hidden;display:flex;background:var(--line);margin-top:8px}
+.bar i{display:block;height:100%}
+label{font-weight:600}
+.link{font-weight:700;background:var(--card);border:2px solid var(--line);border-radius:12px;padding:10px 14px;margin:14px 0 0}
+.link.on{border-color:var(--ok)}.link.off{border-color:var(--bad)}
+.strip{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,200px),1fr));gap:12px;margin:22px 0 8px}
+.strip figure{margin:0;position:relative;border-radius:10px;overflow:hidden;background:#000}
+.strip video{display:block;width:100%;aspect-ratio:4/3;object-fit:cover}
+.strip figcaption{position:absolute;left:0;right:0;bottom:6px;text-align:center;font-family:Impact,Anton,sans-serif;font-size:20px;color:#fff;text-transform:uppercase;text-shadow:2px 2px 0 #000,-2px 2px 0 #000,2px -2px 0 #000,-2px -2px 0 #000;padding:0 6px}
+.strip+h2,.gifs h2{font-size:32px}
+</style>
+</head>
+<body>
+
+<!-- ACCUEIL -->
+<section id="home">
+  <div class="hero"><div class="wrap">
+    <h1>Le Surveillant</h1>
+    <p>Pas de webcam ? Pas de souci. Ton téléphone devient le mouchard : si tu le quittes pour aller scroller, ton ordi siffle et te passe un savon.</p>
+  </div></div>
+  <div class="wrap">
+    <div class="choices">
+      <div class="choice">
+        <h2>1. Sur ton ordi</h2>
+        <ol>
+          <li>Ouvre ce lien sur ton ordinateur.</li>
+          <li>Appuie sur le bouton ci-dessous.</li>
+          <li>Un code de 4 lettres s'affiche. Garde-le.</li>
+          <li>Monte le son.</li>
+        </ol>
+        <button class="main" id="goPc">C'est mon ordi</button>
+      </div>
+      <div class="choice">
+        <h2>2. Sur ton téléphone</h2>
+        <ol>
+          <li>Ouvre le même lien sur ton téléphone.</li>
+          <li>Appuie sur le bouton ci-dessous.</li>
+          <li>Tape le code affiché sur l'ordi.</li>
+          <li>Pose le téléphone sur le bureau, page ouverte. Ne le touche plus.</li>
+        </ol>
+        <input id="codeIn" placeholder="Code (ex. K7QF)" maxlength="4" autocomplete="off" style="width:100%;margin-bottom:10px;text-transform:uppercase">
+        <button class="main" id="goPhone">C'est mon téléphone</button>
+      </div>
+    </div>
+    <div class="gifs"><h2 style="margin-top:28px">Ce qui t'attend si tu scrolles</h2>
+    <div class="strip" id="strip"></div></div>
+    <p class="note">Comment ça marche : tant que la page est ouverte sur ton téléphone, tout va bien. Dès que tu ouvres Insta ou autre, la page passe en arrière-plan et l'ordi le sait en quelques secondes. Sans ordi relié, le téléphone seul te sermonne quand tu reviens. Aucun compte nécessaire. Seuls le code de séance et l'état du téléphone (posé ou parti) passent par internet.</p>
+  </div>
+</section>
+
+<!-- ÉCRAN ORDI / TÉLÉPHONE -->
+<section id="live" class="hidden">
+  <div class="field" id="field"><div class="wrap split">
+    <div>
+    <div class="big" id="status">EN ATTENTE</div>
+    <div class="why" id="why">Ouvre le lien sur ton téléphone et tape le code.</div>
+    <div class="clock" id="clock">00:00</div>
+    <div class="quote" id="quote"></div>
+    </div>
+    <figure class="meme hidden" id="meme" aria-live="polite"><div id="memeArt"></div><figcaption><span class="top" id="memeTop"></span><span class="bot" id="memeBot"></span></figcaption></figure>
+  </div></div>
+  <div class="wrap">
+    <div class="row" id="codeRow">
+      <div><div class="note">Code à taper sur le téléphone</div><div class="code" id="codeOut">----</div></div>
+    </div>
+    <p class="link" id="conn">Liaison : connexion en cours…</p>
+    <div class="stats">
+      <div class="stat"><b id="sOk">00:00</b><span>temps de travail</span></div>
+      <div class="stat"><b id="sBad">00:00</b><span>temps perdu sur le téléphone</span></div>
+      <div class="stat"><b id="sN">0</b><span>engueulades</span></div>
+    </div>
+    <div class="bar" aria-hidden="true"><i id="bOk" style="background:var(--ok);width:0"></i><i id="bBad" style="background:var(--bad);width:0"></i></div>
+    <div class="panel">
+      <h2>Réglages</h2>
+      <div class="row">
+        <label for="sev">Sévérité</label>
+        <select id="sev">
+          <option value="0">Gentil</option>
+          <option value="1" selected>Normal</option>
+          <option value="2">Sans pitié</option>
+        </select>
+        <button id="pauseBtn">Pause 5 min</button>
+        <button id="testBtn">Tester la voix</button>
+        <button id="stopBtn">Arrêter</button>
+      </div>
+      <p class="note" id="voiceNote"></p>
+    </div>
+  </div>
+</section>
+
+<script>
+{
+const $=id=>document.getElementById(id);
+const store={get(k,d){try{const v=localStorage.getItem('surv.'+k);return v==null?d:JSON.parse(v)}catch{return d}},set(k,v){try{localStorage.setItem('surv.'+k,JSON.stringify(v))}catch{}}};
+
+/* ---------- Phrases ---------- */
+const P={
+  away:[
+    ["Hé. Le téléphone. Repose-le, s'il te plaît.","Petite pause téléphone ? Elle est finie. Au travail.","On avait dit pas de téléphone. Allez, on y retourne.","Hey, small reminder : ton phone, on le pose. Merci, bisous.","C'est pas très focus mood, ça. Back to work."],
+    ["Repose ce téléphone. Tout de suite.","Insta ne va pas passer tes examens à ta place.","Je t'ai vu. Pose. Ce. Téléphone.","Ton cerveau n'est pas un fil d'actualité. Au travail !","Dix secondes d'Insta, ça ne fait jamais dix secondes. Repose ça.","Encore une vidéo de chat ? Ton diplôme pleure.","Le travail ne va pas se faire tout seul pendant que tu scrolles.","Bro. Sérieux. Pose le phone et do your job.","Ton scroll, c'est pas du self-care, c'est de la procrastination premium.","Excuse me ? On est en plein deep work là. Phone down !","Le main character ne scrolle pas pendant les révisions. Juste saying."],
+    ["Médaille d'or de la procrastination. Bravo. Maintenant pose ce téléphone.","Tu crois vraiment que ton code va s'écrire tout seul ?","Pose ce téléphone ou je le jette par la fenêtre. Virtuellement. Mais quand même.","Je vais finir par appeler ta mère.","Chaque seconde de scroll, c'est une seconde de révision en moins. Fais le calcul. Enfin, essaie.","Même ton téléphone a honte de toi. Repose-le.","Absolutely not. Pose ce phone right now ou je fais un scandale.","Ton futur boss regarde ce replay. Big yikes.","C'est quoi ce comportement ? Red flag. Au travail, immédiatement.","Je suis pas en colère, je suis juste disappointed. Non, en fait je suis en colère."]
+  ],
+  again:[
+    "Toujours sur le téléphone. Ça fait {t}.","{t} de perdues. Tu comptes t'arrêter quand ?","{t}. Je compte, moi. Repose ce téléphone !","Encore là-dessus ? {t} au compteur. Au travail !","{t} de scroll. Le grind est en pause, et ça se voit.","Breaking news : {t} perdues sur ton phone. Le monde est choqué."
+  ],
+  back:["Ah, te revoilà. On reprend.","Bon retour. {t} de perdues, on rattrape ça.","Enfin. Allez, au travail.","Bien. Le téléphone reste posé maintenant.","Welcome back. On lock in maintenant.","Ok, comeback validé. Let's go."],
+  win:["{t} de travail sans téléphone. Respect. Continue.","{t} de concentration. Là tu m'impressionnes.","{t} sans scroller. Continue comme ça.","{t} de focus. Absolute legend. Continue.","{t} sans phone. Tu cooks, là. Keep going."]
+};
+const pick=a=>a[Math.floor(Math.random()*a.length)];
+const ART={
+phone:`<svg viewBox="0 0 400 300"><rect width="400" height="300" fill="#4a5bd1"/><rect x="140" y="40" width="120" height="220" rx="22" fill="#111"/><rect x="150" y="58" width="100" height="184" rx="10" fill="#e7f0ff"/><circle cx="178" cy="130" r="20" fill="#fff" stroke="#111" stroke-width="4"/><circle cx="222" cy="130" r="20" fill="#fff" stroke="#111" stroke-width="4"/><circle cx="182" cy="134" r="8" fill="#111"/><circle cx="226" cy="134" r="8" fill="#111"/><path d="M175 185 q25 25 50 0" stroke="#111" stroke-width="5" fill="none" stroke-linecap="round"/><path d="M60 90 l40 20 M55 150 h45 M60 210 l40 -20 M340 90 l-40 20 M345 150 h-45 M340 210 l-40 -20" stroke="#ffd43b" stroke-width="8" stroke-linecap="round"/></svg>`,
+skel:`<svg viewBox="0 0 400 300"><rect width="400" height="300" fill="#2b3a2f"/><rect x="0" y="230" width="400" height="70" fill="#6b4f2a"/><rect x="230" y="120" width="120" height="14" fill="#8b6b3d"/><rect x="240" y="134" width="10" height="96" fill="#8b6b3d"/><rect x="330" y="134" width="10" height="96" fill="#8b6b3d"/><ellipse cx="160" cy="95" rx="42" ry="46" fill="#eee"/><circle cx="145" cy="92" r="11" fill="#111"/><circle cx="175" cy="92" r="11" fill="#111"/><path d="M140 122 h40" stroke="#111" stroke-width="4" stroke-dasharray="5 4"/><path d="M160 140 v70 M125 160 h70 M130 180 h60 M135 200 h50" stroke="#eee" stroke-width="7" stroke-linecap="round"/><path d="M160 210 l-30 25 M160 210 l30 25 M195 160 l40 -30" stroke="#eee" stroke-width="7" stroke-linecap="round"/><path d="M270 70 h40 l-14 22 14 22 h-40 l14 -22z" fill="#ffd43b" stroke="#111" stroke-width="3"/></svg>`,
+brain:`<svg viewBox="0 0 400 300"><rect width="400" height="300" fill="#ffd8e4"/><path d="M110 150 q-30 -80 60 -90 q40 -30 80 0 q90 0 60 90 q10 60 -60 60 h-80 q-70 0 -60 -60z" fill="#ff8fb1" stroke="#c2185b" stroke-width="5"/><path d="M160 90 q20 30 0 60 M220 80 q-20 40 10 70 M140 150 q40 10 60 -10 M250 150 q-20 20 0 40" stroke="#c2185b" stroke-width="4" fill="none"/><path d="M150 210 q5 40 15 50 q8 -25 10 -50 M210 210 q0 55 10 70 q8 -40 8 -70 M260 205 q6 30 14 38 q6 -20 4 -38" fill="#ff8fb1" stroke="#c2185b" stroke-width="4"/><circle cx="175" cy="130" r="9" fill="#fff" stroke="#111" stroke-width="3"/><circle cx="225" cy="130" r="9" fill="#fff" stroke="#111" stroke-width="3"/><path d="M170 125 l10 10 M180 125 l-10 10 M220 125 l10 10 M230 125 l-10 10" stroke="#111" stroke-width="3"/></svg>`,
+fire:`<svg viewBox="0 0 400 300"><rect width="400" height="300" fill="#ffcf5c"/><path d="M0 300 q30 -120 60 -60 q20 -100 60 -40 q30 -90 60 0 q40 -110 80 -10 q30 -80 60 0 q30 -90 80 -20 v130z" fill="#ff6b1a"/><path d="M0 300 q40 -70 70 -20 q30 -60 60 0 q40 -70 80 0 q40 -60 80 0 q40 -60 110 -10 v30z" fill="#e8261c"/><rect x="170" y="200" width="90" height="16" rx="4" fill="#7a4b22"/><circle cx="215" cy="140" r="26" fill="#fff" stroke="#111" stroke-width="4"/><path d="M203 150 q12 10 24 0" stroke="#111" stroke-width="4" fill="none"/><circle cx="206" cy="135" r="4"/><circle cx="224" cy="135" r="4"/><rect x="200" y="166" width="30" height="36" rx="6" fill="#fff" stroke="#111" stroke-width="4"/><rect x="236" y="176" width="18" height="20" rx="3" fill="#fff" stroke="#111" stroke-width="3"/></svg>`,
+clock:`<svg viewBox="0 0 400 300"><rect width="400" height="300" fill="#8fd3ff"/><circle cx="90" cy="70" r="26" fill="#fff"/><circle cx="115" cy="62" r="20" fill="#fff"/><circle cx="320" cy="240" r="24" fill="#fff"/><path d="M200 150 q-90 -80 -150 -20 q50 0 60 30 q-40 5 -50 30 q60 -10 90 10z" fill="#fff" stroke="#111" stroke-width="4"/><path d="M200 150 q90 -80 150 -20 q-50 0 -60 30 q40 5 50 30 q-60 -10 -90 10z" fill="#fff" stroke="#111" stroke-width="4"/><circle cx="200" cy="150" r="58" fill="#ffd43b" stroke="#111" stroke-width="6"/><circle cx="200" cy="150" r="46" fill="#fff"/><path d="M200 150 v-32 M200 150 l24 14" stroke="#111" stroke-width="6" stroke-linecap="round"/></svg>`,
+cap:`<svg viewBox="0 0 400 300"><rect width="400" height="300" fill="#c9b8ff"/><path d="M200 60 l130 50 -130 50 -130 -50z" fill="#111"/><path d="M130 130 v50 q70 40 140 0 v-50 l-70 28z" fill="#222"/><path d="M320 110 v70" stroke="#ffd43b" stroke-width="5"/><circle cx="320" cy="186" r="10" fill="#ffd43b"/><circle cx="175" cy="170" r="9" fill="#fff"/><circle cx="225" cy="170" r="9" fill="#fff"/><path d="M185 205 q15 -14 30 0" stroke="#fff" stroke-width="4" fill="none"/><path d="M172 182 q-6 20 -2 40 M228 182 q6 24 2 44" stroke="#3fa9ff" stroke-width="7" stroke-linecap="round"/></svg>`,
+trophy:`<svg viewBox="0 0 400 300"><rect width="400" height="300" fill="#14b85a"/><path d="M60 40 l12 24 26 4 -19 18 5 26 -24 -12 -24 12 5 -26 -19 -18 26 -4z M340 60 l8 16 18 3 -13 12 3 18 -16 -8 -16 8 3 -18 -13 -12 18 -3z" fill="#fff59d"/><path d="M150 60 h100 v40 q0 60 -50 70 q-50 -10 -50 -70z" fill="#ffd43b" stroke="#111" stroke-width="5"/><path d="M150 75 q-40 0 -30 30 q8 20 35 22 M250 75 q40 0 30 30 q-8 20 -35 22" fill="none" stroke="#111" stroke-width="5"/><rect x="188" y="170" width="24" height="40" fill="#ffd43b" stroke="#111" stroke-width="5"/><rect x="155" y="210" width="90" height="30" rx="4" fill="#7a4b22" stroke="#111" stroke-width="5"/></svg>`
+};
+const MEMES={
+  away:[
+    ['vid:job',"Ton téléphone ?",""],
+    ['vid:kill',"Moi quand tu reprends ton téléphone",""],
+    ['vid:boss',"Le surveillant qui arrive","après ton {3-12}e reel"],
+    ['vid:chat',"Moi quand tu ouvres Instagram",""],
+    ['vid:calme',"Moi qui garde mon calme","pendant ton {20-90}e reel Insta"],
+    ['vid:enfant',"Tes devoirs","ignorés depuis {2-5} heures"],
+    ['vid:singe',"Toi qui scrolles","pendant que ta deadline brûle"],
+    ['vid:poing',"Ma patience","après {4-15} minutes de scroll"],
+    ['vid:decu',"Ton avenir","qui s'en va, déçu"],
+    ['vid:regard',"Moi quand tu dis","« juste 2 minutes »"],
+    ['phone',"Moi : je regarde juste l'heure","{12-95} minutes plus tard"],
+    ['skel',"Le surveillant qui attend","que tu poses ton téléphone"],
+    ['brain',"Ton cerveau après","{87-412} vidéos de {7-30} secondes"],
+    ['fire',"Tout va bien","(l'exam est dans {9-30} heures)"],
+    ['clock',"Tes {2-5} heures de révision","quand tu ouvres Insta"],
+    ['cap',"Ton diplôme","quand tu scrolles encore"],
+    ['phone',"« Encore une vidéo »","dernières paroles célèbres"],
+    ['skel',"« Je m'y mets dans {2-10} min »","il y a {2-6} heures"],
+    ['brain',"{0-4} % de concentration","{91-100} % de batterie"],
+    ['fire',"Ta to-do list ({6-23} tâches)","pendant que tu likes ton {34-180}e reel"]
+  ],
+  back:[
+    ['vid:reparer',"Toi qui te remets","au travail"],
+    ['vid:signe',"Enfin.","On signe pour {20-45} min de travail"],
+    ['vid:pingouin',"Le retour","du professionnel"],
+    ['vid:cafe',"Le surveillant","qui te surveille quand même"],
+    ['trophy',"Le retour","du héros (presque)"],
+    ['cap',"Ton diplôme","qui reprend espoir"]
+  ],
+  win:[
+    ['vid:roi',"Sa Majesté","25 min sans téléphone"],
+    ['vid:pingouin',"Toi après 25 min","de travail sérieux"],
+    ['trophy',"25 minutes sans téléphone","légende vivante (top {1-9} %)"],
+    ['brain',"Ton cerveau","en mode turbo"]
+  ]
+};
+let memeTimer=null,lastMeme=-1;
+const rnd=s=>s.replace(/\{(\d+)-(\d+)\}/g,(_,a,b)=>String(+a+Math.floor(Math.random()*(b-a+1))));
+function meme(kind,stay){
+  const all=MEMES[kind],vids=all.map((m,j)=>j).filter(j=>all[j][0].startsWith('vid:')),list=all;let i;do{i=(vids.length&&Math.random()<.85)?vids[Math.floor(Math.random()*vids.length)]:Math.floor(Math.random()*all.length)}while(all.length>1&&kind==='away'&&i===lastMeme);
+  if(kind==='away')lastMeme=i;
+  const [a,t,b]=list[i];
+  $('memeArt').innerHTML=a.startsWith('vid:')?'<video autoplay muted loop playsinline><source src="gifs/'+a.slice(4)+'.webm" type="video/webm"><source src="gifs/'+a.slice(4)+'.mp4" type="video/mp4"></video>':ART[a];$('memeTop').textContent=rnd(t);$('memeBot').textContent=rnd(b);
+  const m=$('meme');m.classList.add('hidden');void m.offsetWidth;m.classList.remove('hidden');
+  clearTimeout(memeTimer);if(!stay)memeTimer=setTimeout(()=>m.classList.add('hidden'),9000);
+}
+function hideMeme(){clearTimeout(memeTimer);$('meme').classList.add('hidden')}
+
+const fmt=ms=>{const s=Math.max(0,Math.floor(ms/1000)),h=Math.floor(s/3600),m=Math.floor(s%3600/60),x=s%60;return (h?h+':':'')+String(m).padStart(2,'0')+':'+String(x).padStart(2,'0')};
+const spoken=ms=>{const s=Math.floor(ms/1000);if(s<60)return s+' secondes';const m=Math.round(s/60);return m+(m>1?' minutes':' minute')};
+const fill=(s,ms)=>s.replace('{t}',spoken(ms));
+
+/* ---------- Voix et sifflet ---------- */
+let voice=null,tts=null,audio=null;
+function pickVoice(){
+  if(!('speechSynthesis' in window))return;
+  const v=speechSynthesis.getVoices().filter(x=>/^fr/i.test(x.lang));
+  voice=v.find(x=>/google|thomas|henri|paul|denise|amelie|hortense|natural/i.test(x.name))||v[0]||null;
+  $('voiceNote').textContent=voice?'Voix utilisée : '+voice.name:"Pas de voix française trouvée dans ce navigateur. Essaie Chrome ou Edge.";
+}
+if('speechSynthesis' in window){pickVoice();speechSynthesis.onvoiceschanged=pickVoice}
+
+function unlockAudio(){if(!tts)window.claude?.use?.('tts').then(t=>{tts=t}).catch(()=>{});try{audio=audio||new (window.AudioContext||window.webkitAudioContext)();audio.resume()}catch{}}
+function whistle(){
+  if(!audio)return;
+  try{
+    const t=audio.currentTime,o=audio.createOscillator(),g=audio.createGain(),l=audio.createOscillator(),lg=audio.createGain();
+    o.frequency.value=2900;l.frequency.value=28;lg.gain.value=140;l.connect(lg);lg.connect(o.frequency);
+    g.gain.setValueAtTime(0,t);g.gain.linearRampToValueAtTime(.25,t+.03);g.gain.setValueAtTime(.25,t+.55);g.gain.linearRampToValueAtTime(0,t+.65);
+    o.connect(g);g.connect(audio.destination);o.start(t);l.start(t);o.stop(t+.7);l.stop(t+.7);
+  }catch{}
+}
+function say(text,{loud=false}={}){
+  $('quote').textContent='« '+text+' »';
+  if(loud)whistle();
+  const go=()=>{
+    if('speechSynthesis' in window && (voice||!tts)){
+      speechSynthesis.cancel();
+      const u=new SpeechSynthesisUtterance(text);
+      if(voice)u.voice=voice;u.lang='fr-FR';u.rate=1.05;u.pitch=loud?.75:1;u.volume=1;
+      speechSynthesis.speak(u);
+    }else if(tts){tts.speak(text,{language:'fr'}).catch(()=>{})}
+  };
+  loud?setTimeout(go,700):go();
+}
+
+/* ---------- État commun ---------- */
+let mode=null,code='',room=null,timer=null;
+let st={ok:0,bad:0,n:0,last:Date.now(),state:'wait',awaySince:null,lastScold:0,level:0,okStreak:0,nextWin:25*60e3,pauseUntil:0,seenPhone:false};
+const sev=()=>+$('sev').value;
+const REPEAT=[45e3,25e3,12e3],GRACE=4e3;
+
+function setField(state,big,why){
+  const f=$('field');f.className='field '+({ok:'ok',bad:'bad',pause:'pause'}[state]||'');
+  if($('status').textContent!==big)$('status').textContent=big;
+  $('why').textContent=why;
+}
+function paintStats(){
+  $('sOk').textContent=fmt(st.ok);$('sBad').textContent=fmt(st.bad);$('sN').textContent=st.n;
+  const tot=st.ok+st.bad||1;$('bOk').style.width=(st.ok/tot*100)+'%';$('bBad').style.width=(st.bad/tot*100)+'%';
+}
+
+/* ---------- Mode ORDI ---------- */
+function newCode(){const a='ABCDEFGHJKMNPQRSTUVWXYZ23456789';let s='';for(let i=0;i<4;i++)s+=a[Math.floor(Math.random()*a.length)];return s}
+let phonePeer=null;
+async function startPc(){
+  mode='pc';code=newCode();
+  $('codeOut').textContent=code;show();
+  setField('wait','EN ATTENTE','Ouvre le même lien sur ton téléphone, choisis « C’est mon téléphone » et tape le code.');
+  say('Bonjour. Je suis ton surveillant. Ouvre la page sur ton téléphone et tape le code.');
+  connect((r,set)=>{
+    status=()=>set(phonePeer?'téléphone trouvé ✓':'prête. En attente du téléphone avec le code '+code+'.',phonePeer?true:undefined);
+    r.onPeers(({peers})=>{
+      const ph=peers.filter(p=>!p.sameTab&&p.presence&&p.presence.role==='phone'&&p.presence.code===code);
+      phonePeer=ph.sort((a,b)=>b.updatedAt-a.updatedAt)[0]||null;
+      if(phonePeer)st.seenPhone=true;
+      status();
+    });
+    r.presence({role:'pc',code}).catch(e=>set('erreur ('+(e&&e.code||'?')+')',false));
+    status();
+  });
+  timer=setInterval(tickPc,1000);
+}
+function phoneHere(){
+  if(!phonePeer)return false;
+  const p=phonePeer.presence;
+  return p.state==='ici' && Date.now()-phonePeer.updatedAt<15e3;
+}
+function tickPc(){
+  const now=Date.now(),dt=now-st.last;st.last=now;
+  if(now<st.pauseUntil){setField('pause','PAUSE','Pause jusqu’à '+new Date(st.pauseUntil).toLocaleTimeString('fr-FR',{hour:'2-digit',minute:'2-digit'})+'. Profites-en, après c’est reparti.');$('clock').textContent=fmt(st.pauseUntil-now);return}
+  if(!st.seenPhone){setField('wait','EN ATTENTE','Ouvre le même lien sur ton téléphone et tape le code '+code+'.');$('clock').textContent='--:--';return}
+  if(phoneHere()){
+    if(st.state==='bad'){say(fill(pick(P.back),now-st.awaySince));meme('back')}
+    if(st.state!=='ok'){st.okStreak=0;st.nextWin=25*60e3}
+    st.state='ok';st.awaySince=null;st.level=0;st.ok+=dt;st.okStreak+=dt;
+    setField('ok','AU TRAVAIL','Téléphone posé. Continue comme ça.');
+    $('clock').textContent=fmt(st.okStreak);
+    if(st.okStreak>=st.nextWin){say(fill(pick(P.win),st.okStreak));meme('win');st.nextWin+=25*60e3}
+  }else{
+    st.awaySince=st.awaySince||now;
+    const away=now-st.awaySince;
+    if(away<GRACE)return;
+    st.bad+=dt;
+    if(st.state!=='bad'){
+      st.state='bad';st.lastScold=now;st.n++;
+      say(pick(P.away[sev()]),{loud:true});meme('away',true);
+    }else if(now-st.lastScold>REPEAT[sev()]){
+      st.lastScold=now;st.n++;st.level++;
+      const pool=st.level>=2?P.away[Math.min(2,sev()+1)]:P.away[sev()];
+      say(Math.random()<.5?fill(pick(P.again),away):pick(pool),{loud:true});meme('away',true);
+    }
+    setField('bad','DISTRAIT !',phonePeer?'Tu as quitté la page sur ton téléphone.':'Le téléphone a disparu. Je sais ce que tu fais.');
+    $('clock').textContent=fmt(away);
+  }
+  paintStats();
+}
+
+/* ---------- Mode TÉLÉPHONE ---------- */
+let hiddenAt=null,beat=0,wake=null;
+async function keepAwake(){try{wake=await navigator.wakeLock?.request('screen')}catch{}}
+async function startPhone(c){
+  mode='phone';code=c;show();$('codeRow').classList.add('hidden');
+  $('sev').closest('.panel').querySelector('#pauseBtn').classList.add('hidden');
+  setField('ok','POSE-MOI','Pose le téléphone sur le bureau, page ouverte. Si tu quittes cette page, ton ordi le saura.');
+  say('Parfait. Pose-moi sur le bureau et va travailler.');
+  keepAwake();
+  connect((r,set)=>{
+    let pc=false;
+    status=()=>set(pc?'ordi trouvé ✓ Pose le téléphone.':'prête. Je cherche l’ordi avec le code '+code+'…',pc?true:undefined);
+    r.onPeers(({peers})=>{pc=peers.some(p=>!p.sameTab&&p.presence&&p.presence.role==='pc'&&p.presence.code===code);status()});
+    status();
+    const send=()=>r.presence({role:'phone',code,state:document.hidden?'parti':'ici',beat:++beat}).catch(e=>set('erreur ('+(e&&e.code||'?')+')',false));
+    send();
+    setInterval(()=>{if(!document.hidden)send()},4000);
+    document.addEventListener('visibilitychange',send);
+  });
+  st.last=Date.now();
+  timer=setInterval(()=>{
+    const now=Date.now(),dt=now-st.last;st.last=now;
+    if(document.hidden)return;
+    st.ok+=dt;$('clock').textContent=fmt(st.ok);paintStats();
+  },1000);
+  document.addEventListener('visibilitychange',()=>{
+    if(document.hidden){hiddenAt=Date.now();return}
+    keepAwake();
+    if(hiddenAt){
+      const away=Date.now()-hiddenAt;hiddenAt=null;st.last=Date.now();
+      if(away>GRACE){
+        st.bad+=away;st.n++;paintStats();
+        setField('bad','TU ÉTAIS OÙ ?',spoken(away)+' loin de cette page.');
+        say(fill(pick(P.again),away),{loud:true});meme('away');
+        setTimeout(()=>{setField('ok','POSE-MOI','Repose le téléphone. Et on n’y touche plus.');hideMeme()},9000);
+      }
+    }
+  });
+}
+
+/* ---------- Connexion ordi ↔ téléphone ---------- */
+/* Liaison via un serveur MQTT public : seuls le code de séance et l'état du téléphone passent. */
+const BROKER=new URLSearchParams(location.search).get('broker')||'wss://broker.hivemq.com:8884/mqtt';
+function makeLink(role,code){
+  const base='lesurveillant/v1/'+code.toLowerCase()+'/',me=Math.random().toString(36).slice(2,10);
+  const peers=new Map();let fns=[],cfns=[],mine={},client=null;
+  const emit=()=>{const list=[...peers.values()];fns.forEach(f=>f({peers:list}))};
+  const pub=()=>{if(client&&client.connected)client.publish(base+role,JSON.stringify({...mine,id:me}))};
+  client=mqtt.connect(BROKER,{clientId:'surv-'+me,clean:true,reconnectPeriod:2000,connectTimeout:10000,
+    will:{topic:base+role,payload:JSON.stringify({id:me,gone:true}),qos:0,retain:false}});
+  client.on('connect',()=>{client.subscribe(base+'#');pub();cfns.forEach(f=>f(true))});
+  client.on('close',()=>cfns.forEach(f=>f(false)));
+  client.on('message',(t,buf)=>{
+    let d;try{d=JSON.parse(buf.toString())}catch{return}
+    if(!d||typeof d.id!=='string'||d.id===me)return;
+    if(d.gone)peers.delete(d.id);
+    else peers.set(d.id,{sameTab:false,updatedAt:Date.now(),presence:{role:String(d.role||''),code:String(d.code||''),state:String(d.state||'')}});
+    emit();
+  });
+  setInterval(()=>{pub();const n=Date.now();let ch=false;for(const[k,p]of peers)if(n-p.updatedAt>15000){peers.delete(k);ch=true}if(ch)emit()},4000);
+  addEventListener('pagehide',()=>{try{client.publish(base+role,JSON.stringify({id:me,gone:true}))}catch{}});
+  return{
+    presence(patch){Object.assign(mine,patch);pub();return Promise.resolve()},
+    onPeers(f){fns.push(f);return()=>{}},
+    onConnection(f){cfns.push(f);return()=>{}}
+  };
+}
+async function connect(onReady){
+  const set=(t,ok)=>{const c=$('conn');c.textContent='Liaison : '+t;c.className='link'+(ok===true?' on':ok===false?' off':'')};
+  set('connexion en cours…');
+  if(typeof mqtt==='undefined'){set('impossible (pas d’internet ?). Mode solo.',false);return}
+  const r=makeLink(mode,code);room=r;
+  r.onConnection(c=>{if(!c)set('reconnexion…',false);else status()});
+  onReady(r,set);
+}
+let status=()=>{};
+
+/* ---------- Boutons ---------- */
+function show(){$('home').classList.add('hidden');$('live').classList.remove('hidden');scrollTo(0,0)}
+$('goPc').addEventListener('click',()=>{unlockAudio();startPc()});
+$('goPhone').addEventListener('click',()=>{
+  const c=$('codeIn').value.trim().toUpperCase();
+  unlockAudio();
+  if(!/^[A-Z0-9]{4}$/.test(c)){$('codeIn').focus();$('codeIn').placeholder='Tape les 4 lettres de l’ordi';$('codeIn').value='';return}
+  startPhone(c);
+});
+$('codeIn').addEventListener('keydown',e=>{if(e.key==='Enter')$('goPhone').click()});
+$('testBtn').addEventListener('click',()=>{unlockAudio();say(pick(P.away[sev()]),{loud:true});meme('away')});
+$('pauseBtn').addEventListener('click',()=>{st.pauseUntil=Date.now()+5*60e3;st.awaySince=null;st.state='pause';say('Pause de cinq minutes. Pas une de plus.')});
+$('stopBtn').addEventListener('click',()=>{
+  clearInterval(timer);
+  say(st.n?'Séance terminée. '+st.n+' engueulade'+(st.n>1?'s':'')+'. On fera mieux la prochaine fois.':'Séance terminée. Zéro engueulade. Impressionnant.');
+  setField('pause','TERMINÉ','Travail : '+fmt(st.ok)+'. Téléphone : '+fmt(st.bad)+'. Recharge la page pour recommencer.');
+  
+});
+const STRIP=[['chat','Toi sur Insta'],['kill','Le surveillant'],['singe','Ta deadline'],['roi','Toi après 25 min']];
+$('strip').innerHTML=STRIP.map(([f,c])=>'<figure><video autoplay muted loop playsinline><source src="gifs/'+f+'.webm" type="video/webm"><source src="gifs/'+f+'.mp4" type="video/mp4"></video><figcaption>'+c+'</figcaption></figure>').join('');
+$('sev').value=String(store.get('sev',1));
+$('sev').addEventListener('change',()=>store.set('sev',+$('sev').value));
+}
+</script>
+</body>
+</html>
